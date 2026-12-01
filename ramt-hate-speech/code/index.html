@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RAMT toxicity analyzer</title>
+<style>
+:root{--bg:#171a26;--card:#20243a;--line:#303550;--tx:#e8eaf4;--mut:#8b90ab;--pink:#ff6b9a;--blue:#7fd0ff;--w1:#ff9a8b;--w2:#ffe27a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,Segoe UI,sans-serif;padding:24px}
+main{max-width:980px;margin:auto;display:grid;gap:16px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
+h1{font-size:20px;margin:0 0 12px}h3{font-size:12px;letter-spacing:.08em;color:var(--mut);margin:18px 0 8px}
+.row{display:flex;gap:10px}input{flex:1;padding:12px 14px;border-radius:10px;border:1px solid #3d4366;background:#161929;color:var(--tx);font:inherit}
+button{padding:12px 20px;border:0;border-radius:10px;background:var(--pink);color:#2a0f1a;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,.lab:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.head{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.ring{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),#3a3f5c 0)}
+.ring div{width:84px;height:84px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center;font-size:11px;color:var(--mut)}
+.ring b{display:block;font-size:24px;color:var(--tx)}
+.pill{display:inline-block;padding:4px 12px;border-radius:99px;font-size:12px;margin:0 6px 6px 0;background:#4a3550;border:1px solid #6b4a6e}.sev{background:var(--pink);color:#2a0f1a;font-weight:700;border:0}.ok{background:#6fe3a1;color:#10281c;font-weight:700;border:0}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:24px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.lab{display:grid;grid-template-columns:120px 1fr 48px;gap:10px;align-items:center;padding:5px 6px;border-radius:8px;cursor:pointer}.lab.sel{background:#2b3050}
+.bar{height:10px;border-radius:9px;background:#3a3f5c;position:relative}.fill{height:100%;border-radius:9px}
+.on{background:linear-gradient(90deg,var(--w1),var(--w2))}.off{background:linear-gradient(90deg,#9bdcff,#bfe9ff)}
+.tick{position:absolute;top:-3px;width:2px;height:16px;background:#fff}.num{font-variant-numeric:tabular-nums;text-align:right}
+.chip{display:inline-block;padding:5px 11px;border-radius:8px;margin:0 6px 6px 0;font-size:13px}
+.hist{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.err{color:#ff9aa8}.mut{color:var(--mut);font-size:13px}
+@media(prefers-reduced-motion:no-preference){.fill{transition:width .4s}}
+</style></head><body><main>
+<section class="card"><h1>RAMT toxicity analyzer</h1>
+<form class="row" id="f"><input id="t" placeholder="Type a sentence to analyze" autocomplete="off" aria-label="Sentence"><button>Analyze</button></form>
+<p class="err" id="e"></p></section>
+<section class="card" id="res" hidden>
+<div class="head"><div class="ring" id="ring"><div><span><b id="pk"></b>peak score</span></div></div>
+<div><span class="pill sev" id="sev"></span><div id="fl"></div><div class="mut" id="cnt"></div></div></div>
+<div class="grid"><div><h3>EXPLICIT AND IMPLICIT LABELS</h3><div id="bars"></div>
+<h3>HATEXPLAIN HEAD</h3><div id="hx"></div>
+<p class="mut">White tick = decision threshold. Orange bar = flagged. Click a label to see where its head looks.</p>
+<h3 id="wh"></h3><div id="words"></div><p class="mut" id="wn">Darker = more attention. Weights across the words sum to 1.</p></div>
+<div><h3>LABEL PROFILE</h3><svg id="radar" viewBox="0 0 300 300" role="img" aria-label="Radar chart of label scores against thresholds"></svg></div></div></section>
+<section class="card"><h3 style="margin-top:0">RECENT ANALYSES</h3><div id="hist"><span class="mut">Nothing yet.</span></div></section>
+</main><script>
+const $=id=>document.getElementById(id),nice=l=>l[0].toUpperCase()+l.slice(1).replace(/_/g," "),esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+let D,sel,hist=[],sv,pk;
+$("f").onsubmit=async e=>{e.preventDefault();$("e").textContent="";
+ try{const r=await fetch("/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:$("t").value})});
+ const j=await r.json();if(!r.ok)throw Error(j.error||r.status);D=j;
+ const sc=D.bars.map(b=>b.score);if(D.hx)sc.push(D.hx.harm);pk=Math.max(...sc);
+ D.flagged=D.bars.filter(b=>b.score>=b.thr).map(b=>nice(b.name));if(D.hx&&D.hx.harm>=D.hx.thr)D.flagged.push("HateXplain: harmful");
+ D.total=D.bars.length+(D.hx?1:0);
+ sel=D.bars.length?D.bars.reduce((a,b)=>a.score>=b.score?a:b).key:"hx:harm";
+ sv=!D.flagged.length?"CLEAN":pk>=.9?"CRITICAL":pk>=.7?"HIGH":"MODERATE";
+ hist.unshift({t:$("t").value,sv,pk});render()}catch(x){$("e").textContent="Could not analyze: "+x.message+". Is app.py running?"}};
+function render(){$("res").hidden=false;$("pk").textContent=Math.round(pk*100)+"%";
+ const ring=$("ring");ring.style.setProperty("--p",pk*100);ring.style.setProperty("--c",sv=="CLEAN"?"#6fe3a1":"var(--pink)");
+ $("sev").textContent=sv;$("sev").className="pill "+(sv=="CLEAN"?"ok":"sev");
+ $("fl").innerHTML=D.flagged.map(l=>`<span class="pill">${l}</span>`).join("");
+ $("cnt").textContent=`${D.flagged.length} of ${D.total} outputs crossed their threshold.`;
+ $("bars").innerHTML=D.bars.map(b=>row(b.key,nice(b.name),b.score,b.thr,b.score>=b.thr)).join("");
+ $("hx").innerHTML=D.hx?D.hx.classes.map((c,i)=>row("hx:"+c,nice(c),D.hx.probs[i],null,false,"hx")).join("")+row("hx:harm","Harm (1 − normal)",D.hx.harm,D.hx.thr,D.hx.harm>=D.hx.thr,"hx"):'<span class="mut">This run has no HateXplain head.</span>';
+ document.querySelectorAll(".lab").forEach(el=>{el.onclick=()=>{sel=el.dataset.k;render()};el.onkeydown=e=>e.key=="Enter"&&el.click()});
+ const head=D.bars.find(b=>b.key==sel)?.head||"hx",a=D.attention[head];
+ $("wh").textContent=`WORDS THE ${head.toUpperCase()} HEAD ATTENDS TO`;
+ if(!a){$("words").innerHTML='<span class="mut">This run has no attention pooling (CLS baseline).</span>';$("wn").hidden=true}
+ else{$("wn").hidden=false;const mx=Math.max(...a,1e-9);
+  $("words").innerHTML=D.words.map((w,i)=>`<span class="chip" style="background:rgba(255,107,154,${(.12+.7*a[i]/mx).toFixed(2)})">${esc(w)} ${a[i].toFixed(2)}</span>`).join("")}
+ radar();$("hist").innerHTML=hist.slice(0,8).map(h=>`<div class="hist"><span><span class="pill ${h.sv=="CLEAN"?"ok":"sev"}">${h.sv}</span> ${esc(h.t)}</span><span class="mut">${Math.round(h.pk*100)}%</span></div>`).join("")}
+function row(k,name,s,t,on,h){const hk=h||"";return `<div class="lab ${k==sel||(hk=="hx"&&D.bars.every(b=>b.key!=sel)&&k=="hx:harm")?"sel":""}" tabindex="0" data-k="${k}"><span>${name}</span><div class="bar"><div class="fill ${on?"on":"off"}" style="width:${s*100}%"></div>${t!=null?`<i class="tick" style="left:${t*100}%"></i>`:""}</div><span class="num">${s.toFixed(3)}</span></div>`}
+function radar(){const B=D.bars,n=B.length,C=150,R=100,pt=(i,v)=>{const a=-Math.PI/2+2*Math.PI*i/n;return[C+R*v*Math.cos(a),C+R*v*Math.sin(a)]};
+ const poly=f=>B.map((b,i)=>pt(i,f(b)).join(",")).join(" ");
+ let s=[.25,.5,.75,1].map(k=>`<polygon points="${poly(()=>k)}" fill="none" stroke="#3a3f5c"/>`).join("");
+ s+=`<polygon points="${poly(b=>b.score)}" fill="#5b9bff66" stroke="#fff" stroke-width="2"/><polygon points="${poly(b=>b.thr)}" fill="none" stroke="#fff" stroke-dasharray="4 3"/>`;
+ s+=B.map((b,i)=>{const[x,y]=pt(i,1.27);return `<text x="${x}" y="${y}" fill="#8b90ab" font-size="10" text-anchor="middle" dominant-baseline="middle">${nice(b.name)}</text>`}).join("");
+ $("radar").innerHTML=s}
+</script></body></html>
